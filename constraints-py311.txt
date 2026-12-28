@@ -1,0 +1,14 @@
+# Versions used for the Windows CPython 3.11.9 replication.
+# Constraints apply only to packages requested by the installation.
+numpy==2.2.6
+pandas==2.3.3
+scikit-learn==1.9.1
+scipy==1.17.1
+statsmodels==0.15.0
+joblib==1.6.0
+threadpoolctl==3.8.0
+xgboost==3.2.0
+catboost==1.2.10
+tensorflow==2.22.1
+keras==3.16.0
+matplotlib==3.11.2

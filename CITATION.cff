@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "Please cite the paper and record the replication commit and installed mfml version."
+title: "Weekly initial claims with daily Google Trends using mfml"
+type: software
+version: "0.1.0"
+authors:
+  - name: "mfml contributors"
+repository-code: "https://github.com/Christianmontes/mfml-claims"
+preferred-citation:
+  type: article
+  title: "Mixed-frequency machine learning: Nowcasting and backcasting weekly initial claims with daily internet search volume data"
+  authors:
+    - family-names: "Borup"
+      given-names: "Daniel"
+    - family-names: "Rapach"
+      given-names: "David E."
+    - family-names: "Schütte"
+      given-names: "Erik Christian Montes"
+  journal: "International Journal of Forecasting"
+  year: 2023
+  volume: 39
+  issue: 3
+  start: 1122
+  end: 1144
+  doi: "10.1016/j.ijforecast.2022.05.005"
