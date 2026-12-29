@@ -40,6 +40,17 @@ def _limits(affected, checks, base, sensitivity):
     ]
     if checks is not None and sensitivity is not None:
         count = int((~np.isclose(checks.alpha, checks.new_alpha, atol=1e-12, rtol=0)).sum())
+        capped = int(checks.new_grid_at_limit.sum())
+        penalty_result = (
+            "All selected penalties stayed the same."
+            if count == 0
+            else f"The selected penalty changed in {count} of {len(checks)} searches."
+        )
+        limit_result = (
+            "No candidate reached the higher cap."
+            if capped == 0
+            else f"Candidates at the higher cap totaled {capped}."
+        )
         revised = _values(sensitivity, "all")
         difference = (
             base[["daily_ratio", "mean_ratio"]] - revised[["daily_ratio", "mean_ratio"]]
@@ -48,8 +59,7 @@ def _limits(affected, checks, base, sensitivity):
             [
                 f"We repeated all {len(checks):,} affected searches at "
                 f"{int(checks.new_limit.iloc[0]):,} iterations with the same seed and tolerance. "
-                f"The selected penalty changed in {count} searches. "
-                f"{int(checks.new_grid_at_limit.sum())} candidates reached the higher cap.",
+                f"{penalty_result} {limit_result}",
                 f"The largest change in an individual prediction was "
                 f"{checks.difference.abs().max():,.2f} claims. The largest absolute change in any "
                 f"full-sample ratio was {difference.to_numpy().max():.8f}. "
@@ -59,111 +69,189 @@ def _limits(affected, checks, base, sensitivity):
     return "\n\n".join(lines)
 
 
+def ensemble_gains(table):
+    """Return the reduction in RMSE over the same day's AR, as a percentage."""
+    linear = table.loc[table.model == "Linear"]
+    ratios = linear.pivot(index="formation", columns="sample", values="daily_ratio")
+    samples = ["all", "before March 21", "excluding six weeks"]
+    return 100 * (1 - ratios.loc[list(DAYS), samples])
+
+
+def _daily_summary(table, full):
+    """Show the forecast calendar and both absolute and relative accuracy."""
+    gains = ensemble_gains(table)
+    rows = [
+        _row(["Forecast day", "Weeks", "AR RMSE", "Daily RMSE", "Full", "Early", "Excluding six"]),
+        _row(["---"] + ["---:"] * 6),
+    ]
+    for day, name in zip(DAYS, DAY_NAMES, strict=True):
+        row = full.loc[(day, "Linear"), :]
+        rows.append(
+            _row(
+                [
+                    name,
+                    str(int(row.weeks)),
+                    f"{row.ar_rmse:,.0f}",
+                    f"{row.daily_rmse:,.0f}",
+                    *(f"{value:.1f}%" for value in gains.loc[day]),
+                ]
+            )
+        )
+    return "\n".join(rows)
+
+
+def _layout_table(model, samples):
+    """Pair the two layouts on identical targets in each evaluation period."""
+    rows = [
+        _row(
+            [
+                "Forecast day",
+                "Full daily",
+                "Full mean",
+                "Early daily",
+                "Early mean",
+                "Excluding six daily",
+                "Excluding six mean",
+            ]
+        ),
+        _row(["---"] + ["---:"] * 6),
+    ]
+    for day, name in zip(DAYS, DAY_NAMES, strict=True):
+        key = (day, model)
+        values = [name]
+        for sample in samples:
+            values.extend(f"{sample.at[key, col]:.4f}" for col in ("daily_ratio", "mean_ratio"))
+        rows.append(_row(values))
+    return "\n".join(rows)
+
+
+def _reference(full):
+    """Keep the original published values and single-rounding check available for replication."""
+    rows = [
+        _row(["Daily model", "Matches", "Largest absolute gap"]),
+        _row(["---", "---:", "---:"]),
+    ]
+    for model in LINEAR:
+        day = full.xs(model, level="model")
+        rows.append(
+            _row(
+                [
+                    MODEL_NAMES[model],
+                    f"{day.matches_at_3dp.sum()}/{len(day)}",
+                    f"{day.daily_minus_paper.abs().max():.5f}",
+                ]
+            )
+        )
+    # The reference belongs to the daily model only. Keep both versions at
+    # their own display precision, and keep the original ratios in the CSV.
+    rows.extend(
+        [
+            "",
+            _row(
+                [
+                    "Forecast day",
+                    "Lasso paper",
+                    "Lasso fit",
+                    "Elastic net paper",
+                    "Elastic net fit",
+                    "Ensemble paper",
+                    "Ensemble fit",
+                ]
+            ),
+            _row(["---"] + ["---:"] * 6),
+        ]
+    )
+    for day, name in zip(DAYS, DAY_NAMES, strict=True):
+        values = [name]
+        for model in LINEAR:
+            row = full.loc[(day, model), :]
+            values.extend([f"{row.paper_ratio:.3f}", f"{row.daily_ratio:.4f}"])
+        rows.append(_row(values))
+    return "\n".join(rows)
+
+
 def report(table, config, affected, checks=None, sensitivity=None):
-    """Use unrounded ratios for comparisons and display four decimals for fresh fits."""
+    """Summarize forecast accuracy, the averaging experiment and optional replication checks."""
     full = _values(table, "all")
     before = _values(table, "before March 21")
     other = _values(table, "excluding six weeks")
     metadata = config["environment"]
     n = int(full.xs("LASSO", level="model").weeks.sum())
     text = [
-        "# Weekly claims at all ten forecast dates",
-        f"We fitted Lasso and elastic net with both daily lags and weekly means at {n:,} "
-        f"forecast origins. The {4 * n:,} model fits use mfml {metadata['mfml']}, "
-        f"seed {config['seed']} and the `{config['scaling']}` scaling rule. "
-        "The linear ensemble averages the two predictions for each week before scoring. "
-        "All estimates use the public input series. No archived forecast enters estimation.",
-        "The forecast dates run from the Monday before the target Saturday through the "
-        "following Wednesday. Searches arrive with a two-day delay. Thursday's claims release "
-        "changes the latest available claims lag from two weeks to one. The benchmark changes "
-        "at the same time. Only the Monday backcast includes the full Sunday-to-Saturday "
-        "search window for the target week. Other dates use the latest seven released days.",
+        "# Forecasting weekly claims with daily searches",
+        "How much can we learn before Thursday’s claims release? For each target week, "
+        "we estimate claims on six days while the week is in progress (nowcasts) and "
+        "four more days after it ends (backcasts). The target is the revised number "
+        "of initial claims for the week ending Saturday.",
+        "## How much do daily searches help?",
+        "The **daily forecast** averages Lasso and elastic net predictions. Each model "
+        "uses seven separate days for each of 88 search terms and the latest available "
+        "claims observation. The **autoregression (AR)** uses only the claims lag. "
+        "We refit both approaches at each forecast date.",
+        "![Reduction in RMSE for the daily ensemble relative to the AR, by forecast day "
+        "and evaluation period](accuracy.png)",
+        "The first two error columns give full-sample root mean squared error (RMSE) "
+        "in claims. The percentages show how much the daily forecast reduced RMSE "
+        "relative to that day’s AR. A negative percentage means the AR did better.",
+        _daily_summary(table, full),
+        "**Full** covers January 2015 through December 2020. **Early** ends March 14, "
+        "2020 (271 or 272 weeks). **Excluding six** omits the six Saturdays from March 21 "
+        "through April 25, 2020 (306 or 307 weeks). Both checks change only the weeks "
+        "used for scoring. Later training windows still contain the surge.",
+        "### What changes during the week?",
+        "The study allows two calendar days for searches to arrive. Each forecast uses "
+        "the latest seven available days. Only the Monday backcast covers the exact "
+        "Sunday–Saturday target week. On Thursday the previous week’s initial claims "
+        "figure arrives. The claims lag switches from two weeks to one, so the AR "
+        "benchmark also changes. The first three nowcasts start on January 10, 2015. "
+        "The other seven series start on January 3.",
+        "## Daily lags or a seven-day mean?",
+        "The paper gives each day a separate input. As an extension we average the "
+        "same seven observations within each search term. Including the claims lag, "
+        "this reduces the number of predictors from 617 to 89. Each layout selects "
+        "its own penalty. The linear ensemble averages predictions before scoring.",
         "![Lasso and elastic net with daily lags and seven-day means](ten-days.png)",
-        "## Comparison with the paper",
-        "Each score is model RMSE divided by the RMSE of the direct autoregression for the "
-        "same target dates. Lower values are better. The reference values come from Tables 3 "
-        "and 4 of [Borup, Rapach and Schütte (2023)](https://doi.org/10.1016/j.ijforecast.2022.05.005). "
-        "Only the daily specification has a published counterpart. The matches below use "
-        "the full-precision ratio rounded once to three decimals.",
     ]
-    rows = [
-        _row(
-            [
-                "Daily model",
-                "Matches",
-                "Largest absolute gap",
-                "Mean better, full sample",
-                "Mean better, early sample",
-            ]
-        ),
-        _row(["---"] + ["---:"] * 4),
+    counts = [
+        _row(["Model", "Full", "Early", "Excluding six"]),
+        _row(["---", "---:", "---:", "---:"]),
     ]
-    for model in LINEAR:
-        day = full.xs(model, level="model")
-        early = before.xs(model, level="model")
-        rows.append(
-            _row(
-                [
-                    MODEL_NAMES[model],
-                    f"{day.matches_at_3dp.sum()}/10",
-                    f"{day.daily_minus_paper.abs().max():.5f}",
-                    f"{(day.mean_ratio < day.daily_ratio).sum()}/10",
-                    f"{(early.mean_ratio < early.daily_ratio).sum()}/10",
-                ]
-            )
-        )
+    for key in LINEAR:
+        totals = []
+        for sample in (full, before, other):
+            pair = sample.xs(key, level="model")
+            totals.append(f"{(pair.mean_ratio < pair.daily_ratio).sum()}/{len(pair)}")
+        counts.append(_row([MODEL_NAMES[key], *totals]))
     text.extend(
         [
-            "\n".join(rows),
-            "The last two columns count formation days for which a seven-day mean per search "
-            "term yields a lower RMSE than separate daily lags. The comparison of input layouts "
-            "is an extension. Both use the same seven search dates and select penalties separately. "
-            "Averaging preserves one feature per search term and reduces the total number of "
-            "predictors from 617 to 89, including the claims lag.",
-            "## Results by formation day",
-            "**Full** covers January 2015 through December 2020. The first three nowcasts have "
-            "312 targets beginning January 10, 2015. The remaining days have 313 beginning January 3. "
-            "**Early** ends March 14, 2020 (271 or 272 weeks). **Excluding six** removes only "
-            "the six Saturdays from March 21 to April 25, 2020 (306 or 307 weeks). The latter "
-            "is a retrospective sensitivity check. These masks change the scoring dates only. "
-            "Subsequent training windows still include the surge.",
+            "The table counts the forecast days on which the seven-day mean had a lower "
+            "RMSE than separate daily inputs. We use unrounded errors for this comparison.",
+            "\n".join(counts),
+            "The next three tables divide each model’s RMSE by the AR RMSE for the "
+            "same weeks. **Lower ratios are better.** For example, 0.75 means 25% lower "
+            "RMSE than the AR. Ratios above one favor the AR.",
         ]
     )
-    for key in LINEAR:
-        text.append("### " + MODEL_NAMES[key])
-        rows = [
-            _row(
-                [
-                    "Formation day",
-                    "Paper",
-                    "Full daily",
-                    "Full mean",
-                    "Early daily",
-                    "Early mean",
-                    "Excluding six daily",
-                    "Excluding six mean",
-                ]
-            ),
-            _row(["---"] + ["---:"] * 7),
-        ]
-        for day, name in zip(DAYS, DAY_NAMES, strict=True):
-            i = (day, key)
-            values = [name, f"{full.at[i, 'paper_ratio']:.3f}"]
-            for sample in (full, before, other):
-                values.extend(f"{sample.at[i, col]:.4f}" for col in ("daily_ratio", "mean_ratio"))
-            rows.append(_row(values))
-        text.append("\n".join(rows))
+    for model in LINEAR:
+        text.extend(["### " + MODEL_NAMES[model], _layout_table(model, (full, before, other))])
     text.extend(
         [
+            "## Run details",
+            f"These are new estimates from the public inputs. At {n:,} forecast origins, "
+            f"we made {4 * n:,} model fits using mfml {metadata['mfml']}, seed {config['seed']} "
+            f"and the `{config['scaling']}` scaling rule. We used no saved predictions "
+            "in estimation and trained no neural networks.",
             "## Solver sensitivity",
             _limits(affected, checks, full, sensitivity),
-            "## Interpretation",
-            "The numbers above are fresh fits with explicit solver settings. An audit that "
-            "scores saved forecasts answers a different question. Penalty grids, software "
-            "versions, solver settings and random seeds can affect fresh estimates. The "
-            "available records do not establish the cause of every historical discrepancy. "
-            "This exercise covers the linear models and their ensemble. It involves no neural "
-            "network retraining.",
+            "<details>\n<summary>Comparison with the paper</summary>",
+            "Only the daily layout has a counterpart in Tables 3 and 4 of "
+            "[Borup, Rapach and Schütte (2023)](https://doi.org/10.1016/j.ijforecast.2022.05.005). "
+            "The check rounds each full-precision ratio once to three decimals. The "
+            "generated `comparison.csv` records each printed value, estimate and difference.",
+            _reference(full),
+            "</details>",
+            "[Forecasting guide](https://github.com/Christianmontes/mfml-claims/blob/main/docs/guide.md) "
+            "· [Replication note](https://github.com/Christianmontes/mfml-claims/blob/main/docs/replication.md)",
         ]
     )
     return "\n\n".join(text) + "\n"

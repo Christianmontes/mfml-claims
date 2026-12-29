@@ -24,6 +24,9 @@ def parse_args(argv=None):
     tables.add_argument(
         "--research", type=Path, help="use the authors' working files for Tables 3–6"
     )
+    tables.add_argument(
+        "--compare-paper", action="store_true", help="also print the paper match counts"
+    )
     tables.add_argument("--figures", action="store_true", help="also save figures 1, 2 and 5")
     fit = commands.add_parser("fit", help="estimate fresh models using the published mfml library")
     fit.add_argument("--start", default="2020-03-21", help="first target Saturday (YYYY-MM-DD)")
@@ -59,8 +62,8 @@ def main(argv=None):
         report, extra = reproduce(
             root, research=args.research, output=args.output, figures=args.figures
         )
-        print(summary(report))
-        if extra is not None:
+        print(summary(report, compare_paper=args.compare_paper))
+        if args.compare_paper and extra is not None:
             for key, group in extra.groupby("table", sort=False):
                 print(f"Table {key} has {group.matches.sum()}/{len(group)} matches.")
     else:

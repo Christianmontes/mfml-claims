@@ -13,6 +13,7 @@ from claims.comparison import KEY, compare, read_runs, validate
 from claims.data import SCALE, inputs
 from claims.design import DAYS, Formation, ar_benchmark
 from claims.iterations import CHECK_LIMIT, flagged, revised_panel
+from claims.scorecard import ensemble_gains
 from examples.all_days import write_results
 
 
@@ -210,20 +211,41 @@ def test_exports_are_fresh_and_include_all_periods(panels, tmp_path, monkeypatch
     settings = {"seed": 42, "environment": {"mfml": "0.1.0"}, "scaling": "archive"}
     write_results(frame, settings, tmp_path)
     note = (tmp_path / "report.md").read_text(encoding="utf-8")
-    assert "LASSO matches 2 of 10" in capsys.readouterr().out
-    assert "| Lasso | 2/10 |" in note
-    assert "| Elastic net | 0/10 |" in note
+    console = capsys.readouterr().out
+    assert "daily_ratio" in console and "mean_ratio" in console
+    assert "paper_ratio" not in console and "matches" not in console
+    main, details = note.split("<details>")
+    assert "| Lasso | 2/10 |" in details
+    assert "| Monday backcast | 0.500 | 0.4000 |" in details
+    assert "| Elastic net | 0/10 |" in details
+    assert "| Lasso | 10/10 | 10/10 | 10/10 |" in main
+    assert "Largest absolute gap" not in main
+    assert "| Monday backcast | 313 | 345,001 | 172,500 | 50.0% |" in main
     assert "3,127 forecast origins" in note and "12,508 model fits" in note
-    assert "| Monday backcast | 0.500 | 0.4000 | 0.3000 |" in note
+    assert "| Monday backcast | 0.4000 | 0.3000 |" in note
+    assert (tmp_path / "accuracy.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     assert "No penalty search reached the iteration cap" in note
     assert (tmp_path / "ten-days.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
-    assert len(pd.read_csv(tmp_path / "comparison.csv")) == 90
+    table = pd.read_csv(tmp_path / "comparison.csv")
+    assert len(table) == 90
+    assert table.loc[table.model == "LASSO", "matches_at_3dp"].sum() == 2
     assert pd.read_csv(tmp_path / "iteration_limits.csv").empty
     with pytest.raises(FileExistsError):
         write_results(frame, settings, tmp_path)
 
 
-def test_sensitivity_results_leave_the_main_scores_unchanged(panels, tmp_path):
+def test_daily_gains_keep_the_calendar_and_the_correct_denominator(panels):
+    table = compare(panels[0]).sample(frac=1, random_state=17)
+    key = table.model.eq("Linear") & table.formation.eq("Thu_nowcast")
+    table.loc[key & table["sample"].eq("all"), "daily_ratio"] = 1.15
+    table.loc[key & table["sample"].eq("before March 21"), "daily_ratio"] = 0.85
+    gains = ensemble_gains(table)
+    assert gains.index.tolist() == list(DAYS)
+    np.testing.assert_allclose(gains.loc["Thu_nowcast"], [-15, 15, 50])
+    np.testing.assert_allclose(gains.loc["Mon_backcast"], [50, 50, 50])
+
+
+def test_sensitivity_results_leave_the_main_scores_unchanged(panels, tmp_path, capsys):
     frame = panels[0].copy()
     frame.loc[0, "grid_at_limit"] = 1
     frame.loc[0, "selected_at_limit"] = True
@@ -236,7 +258,8 @@ def test_sensitivity_results_leave_the_main_scores_unchanged(panels, tmp_path):
         new_grid_at_limit=0,
     )
     settings = {"seed": 42, "environment": {"mfml": "0.1.0"}, "scaling": "archive"}
-    write_results(frame, settings, tmp_path, repeat)
+    write_results(frame, settings, tmp_path, repeat, compare_paper=True)
+    assert "LASSO matches 0 of 10" in capsys.readouterr().out
     original = pd.read_csv(tmp_path / "comparison.csv")
     updated = pd.read_csv(tmp_path / "higher_limit.csv")
     keys = ["sample", "formation", "model"]

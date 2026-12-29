@@ -171,23 +171,29 @@ def audit(root: Path, *, research: Path | None = None) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def summary(report: pd.DataFrame) -> str:
-    """Display both successful checks and numerical differences from the paper."""
+def summary(report: pd.DataFrame, *, compare_paper: bool = False) -> str:
+    """Display archived forecasts by day and optionally check the published ratios."""
     scores = report.pivot(index="formation", columns="model", values="archive_ratio")
-    counts = report.groupby("model", sort=False).matches_at_3dp.sum()
-    family_count = counts.drop("All").sum()
-    equal_count = counts.drop("All_by_family").sum()
-    ar_count = report.drop_duplicates("formation").ar_matches.sum()
-    return "\n".join(
-        [
-            f"Verified inputs, AR forecasts, errors, RMSE ratios and CSSED ({report.source.iloc[0]}).",
-            "Recomputed ratios from archived forecasts",
-            scores.loc[list(DAYS), list(counts.index)].round(3).to_string(),
-            "Matches to the printed table at three decimals (out of ten)",
-            counts.to_string(),
-            f"Tables 3 and 4 combined, excluding repeated AR columns, have {family_count}/80 matches "
-            f"with family weights and {equal_count}/80 with equal model weights.",
-            f"AR benchmark RMSEs match {ar_count}/10 formation days to whole claims.",
-            "All uses equal model weights. All_by_family gives linear and ANN groups equal weights.",
-        ]
-    )
+    columns = [*INDIVIDUAL, "Linear", "ANN", "All_by_family", "All"]
+    lines = [
+        f"Weekly claims forecasts from the {report.source.iloc[0]} archive",
+        "RMSE relative to the refitted claims-only AR. Values below one favor the model.",
+        scores.loc[list(DAYS), columns].round(3).to_string(),
+        "Linear averages Lasso and elastic net. ANN averages the three neural forecasts.",
+        "All_by_family weights those two averages equally. All weights each model equally.",
+    ]
+    if compare_paper:
+        counts = report.groupby("model", sort=False).matches_at_3dp.sum()
+        family_count = counts.drop("All").sum()
+        equal_count = counts.drop("All_by_family").sum()
+        ar_count = report.drop_duplicates("formation").ar_matches.sum()
+        lines.extend(
+            [
+                "Matches to the printed table at three decimals (out of ten)",
+                counts.to_string(),
+                f"Tables 3 and 4 combined have {family_count}/80 matches with family weights "
+                f"and {equal_count}/80 with equal model weights.",
+                f"AR benchmark RMSEs match {ar_count}/10 formation days to whole claims.",
+            ]
+        )
+    return "\n".join(lines)

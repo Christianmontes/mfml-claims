@@ -14,7 +14,89 @@ from claims.data import DEFAULT, inputs
 from claims.design import DAYS
 from claims.iterations import CHECK_LIMIT, flagged, repeat_grids, revised_panel
 from claims.run import new_output
-from claims.scorecard import DAY_NAMES, report
+from claims.scorecard import DAY_NAMES, ensemble_gains, report
+
+
+def plot_accuracy(table: pd.DataFrame, path: Path) -> None:
+    """Compare the daily linear ensemble to the claims-only forecast on the same weeks."""
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import PercentFormatter
+
+    gains = ensemble_gains(table)
+    values = gains[["all", "before March 21"]].to_numpy()
+    if not np.isfinite(values).all():
+        raise ValueError("the accuracy chart needs both samples on each forecast day")
+    ink, gray = "#14334A", "#506778"
+    x = np.arange(len(DAYS), dtype=float)
+    x[6:] += 0.6
+    fig, ax = plt.subplots(figsize=(12, 5.45))
+    fig.subplots_adjust(left=0.075, right=0.985, top=0.70, bottom=0.19)
+    fig.text(0.026, 0.905, "How much do daily searches help?", color=ink, size=19, weight="bold")
+    fig.text(
+        0.026,
+        0.843,
+        "Reduction in root mean squared error (RMSE) relative to a claims-only autoregression",
+        color=gray,
+        size=12,
+    )
+    ax.set_axisbelow(True)
+    ax.grid(axis="y", color="#E1E9EB", linewidth=0.9)
+    ax.spines[:].set_visible(False)
+    ax.tick_params(length=0, pad=7, colors=ink, labelsize=11)
+    span = max(10, max(values.max(), 0) - min(values.min(), 0))
+    low = min(values.min() - span * 0.13, 0) if values.min() < 0 else 0
+    ax.set_ylim(low, max(values.max(), 0) + span * 0.16)
+    ax.set_xlim(-0.65, x[-1] + 0.65)
+    ax.yaxis.set_major_formatter(PercentFormatter(xmax=100, decimals=0))
+    ax.set_xticks(x, [name[:3] for name in DAY_NAMES])
+    ax.axhline(0, color="#8EA2AB", lw=1.1)
+    ax.axvline((x[5] + x[6]) / 2, color="#CAD7DD", lw=1.2)
+    for i, (name, color) in enumerate(
+        [("2015–2020", "#00796C"), ("Through March 14, 2020", "#A2BDCE")]
+    ):
+        bars = ax.bar(x + (i - 0.5) * 0.37, values[:, i], width=0.33, color=color, label=name)
+        ax.bar_label(
+            bars,
+            fmt="%.1f",
+            padding=3,
+            fontsize=9.6,
+            color=ink if i == 0 else gray,
+            bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.25},
+        )
+    for center, title in [(x[:6].mean(), "Nowcasts"), (x[6:].mean(), "Backcasts")]:
+        ax.text(
+            center,
+            1.04,
+            title,
+            transform=ax.get_xaxis_transform(),
+            color=ink,
+            fontsize=12,
+            ha="center",
+            weight="bold",
+        )
+    ax.legend(
+        loc="lower left",
+        bbox_to_anchor=(0.017, 0.750),
+        bbox_transform=fig.transFigure,
+        ncol=2,
+        frameon=False,
+        labelcolor=ink,
+        fontsize=11,
+        handlelength=1.3,
+    )
+    fig.text(
+        0.026,
+        0.055,
+        "The forecast averages Lasso and elastic net. Thursday’s claims release updates "
+        "the benchmark. The target week ends on Saturday.",
+        fontsize=10.4,
+        color=gray,
+    )
+    try:
+        with path.open("xb") as file:
+            fig.savefig(file, format="png", facecolor="white", dpi=160)
+    finally:
+        plt.close(fig)
 
 
 def plot(table: pd.DataFrame, path: Path) -> None:
@@ -102,7 +184,7 @@ def plot(table: pd.DataFrame, path: Path) -> None:
         plt.close(fig)
 
 
-def write_results(frame, config, dest, checks=None):
+def write_results(frame, config, dest, checks=None, *, compare_paper=False):
     """Report estimates at full precision. Keep solver sensitivity in separate files."""
     table = compare(frame).sort_values(
         ["sample", "formation", "model"],
@@ -111,14 +193,19 @@ def write_results(frame, config, dest, checks=None):
     )
     table.to_csv(dest / "comparison.csv", mode="x", index=False)
     (dest / "settings.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    plot_accuracy(table, dest / "accuracy.png")
     plot(table, dest / "ten-days.png")
     full = table[table["sample"] == "all"]
-    columns = ["formation", "model", "weeks", "paper_ratio", "daily_ratio", "mean_ratio"]
+    columns = ["formation", "model", "weeks", "daily_ratio", "mean_ratio"]
+    if compare_paper:
+        columns.append("paper_ratio")
+    print("RMSE relative to the claims-only AR. Lower ratios are better.")
     print(full[columns].to_string(index=False, float_format=lambda x: f"{x:.4f}"))
-    for name in LINEAR:
-        rows = full[full.model == name]
-        matched = rows.matches_at_3dp.sum()
-        print(f"{name} matches {matched} of {len(rows)} paper ratios at three decimals.")
+    if compare_paper:
+        for name in LINEAR:
+            rows = full[full.model == name]
+            matched = rows.matches_at_3dp.sum()
+            print(f"{name} matches {matched} of {len(rows)} paper ratios at three decimals.")
     affected = flagged(frame).sort_values(KEY)
     affected.to_csv(dest / "iteration_limits.csv", index=False, mode="x")
     print(f"{len(affected)} model searches reached the iteration cap on at least one penalty.")
@@ -139,6 +226,11 @@ def main():
     parser.add_argument("runs", type=Path, nargs="+", help="complete run or disjoint runs by day")
     parser.add_argument("--archive", type=Path, default=DEFAULT)
     parser.add_argument("--output", type=Path, required=True, help="a new report directory")
+    parser.add_argument(
+        "--compare-paper",
+        action="store_true",
+        help="also print the article ratios and match counts",
+    )
     parser.add_argument("--check-limits", action="store_true", help="refit grids that hit the cap")
     parser.add_argument("--jobs", type=int, default=1, help="workers for --check-limits")
     args = parser.parse_args()
@@ -156,7 +248,7 @@ def main():
                 print(json.dumps(batch, default=str, allow_nan=False), file=journal, flush=True)
                 records.extend(batch)
         checks = pd.DataFrame(records)
-    write_results(frame, config, dest, checks)
+    write_results(frame, config, dest, checks, compare_paper=args.compare_paper)
     print(f"Saved the comparison in {dest / 'report.md'}")
 
 

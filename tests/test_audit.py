@@ -5,8 +5,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from claims.audit import audit, ensembles
-from claims.report import forecast_table
+from claims.__main__ import parse_args
+from claims.audit import audit, ensembles, summary
+from claims.report import forecast_table, write_report
 from claims.research import _stringency, research_tables
 
 
@@ -26,7 +27,7 @@ def test_stringency_retains_the_last_direction_on_flat_weeks():
 
 
 @pytest.mark.archive
-def test_archive_replay_and_refitted_ar(archive):
+def test_archive_replay_and_refitted_ar(archive, tmp_path):
     report = audit(archive)
     rows = report.loc[report.model == "LASSO"]
     assert rows.n.sum() == 3127
@@ -52,6 +53,22 @@ def test_archive_replay_and_refitted_ar(archive):
     combined = forecast_table(report, individual=False)
     assert combined.columns.tolist() == ["n", "ar_rmse", "Linear", "ANN", "All_by_family", "All"]
     assert combined.loc["Mon_backcast", "All_by_family"] != combined.loc["Mon_backcast", "All"]
+
+    # A short forecast summary is the default. The diagnostics stay available
+    # in the saved file and on request at the command line.
+    display = summary(report)
+    assert "RMSE relative to" in display and "matches" not in display
+    assert "54/80 matches" in summary(report, compare_paper=True)
+    assert not parse_args(["reproduce"]).compare_paper
+    assert parse_args(["reproduce", "--compare-paper"]).compare_paper
+    write_report(tmp_path, report, None)
+    note = (tmp_path / "report.md").read_text(encoding="utf-8")
+    main, details = note.split("<details>")
+    assert "150,032 claims" in main and "345,001 claims" in main
+    assert "Table 3" in main and "Table 4" in main and "54 of 80" not in main
+    assert "54 of 80" in details and "comparison.csv" in details
+    exported = pd.read_csv(tmp_path / "comparison.csv")
+    pd.testing.assert_frame_equal(report, exported, check_dtype=False)
 
 
 @pytest.mark.research
