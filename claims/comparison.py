@@ -142,4 +142,6 @@ def compare(frame: pd.DataFrame) -> pd.DataFrame:
                     else None,
                 }
             )
-    return pd.DataFrame(result)
+    # Keep unmatched periods missing. With an object column, adding NumPy
+    # booleans can return True instead of the number of matching ratios.
+    return pd.DataFrame(result).astype({"matches_at_3dp": "boolean"})

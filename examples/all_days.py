@@ -21,6 +21,7 @@ def plot(table: pd.DataFrame, path: Path) -> None:
     """Compare the two layouts on the same forecast dates and AR benchmark."""
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
+    from matplotlib.ticker import MaxNLocator
 
     ink, gray = "#14334A", "#687F8C"
     teal, orange = "#00796C", "#BD4A24"
@@ -59,7 +60,8 @@ def plot(table: pd.DataFrame, path: Path) -> None:
     for ax, label, pair in zip(axes, ["Lasso", "Elastic net"], pairs, strict=True):
         ax.set_title(label, fontsize=13, weight="bold", loc="left", color=ink, pad=11)
         ax.set_axisbelow(True)
-        ax.set_xticks(np.arange(left, right + 0.01, 0.1))
+        # A crisis-week forecast can stretch the scale well past the benchmark.
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=8, steps=[1, 2, 2.5, 5, 10]))
         ax.set_xlim(left - 0.008, right + 0.008)
         ax.set_yticks(y, DAY_NAMES)
         ax.set_ylim(len(y) - 0.45, -0.55)

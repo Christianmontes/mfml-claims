@@ -72,9 +72,13 @@ This [worked extension](docs/replication.md#a-restricted-midas-example) estimate
 
 ## Does averaging help?
 
-In a new comparison with `mfml 0.1.0`, we refitted Lasso and elastic net at 313 Monday backcasts. Weekly means gave smaller forecast errors over the full sample. Daily lags worked slightly better in the period before the March 2020 surge. This result concerns one formation day. The [evaluation details](docs/replication.md#new-monday-backcasts) and [commands](#fit-new-models) let you repeat the comparison.
+**It depends on when you forecast.** Over 2015–2020, keeping the seven daily values separate gave both Lasso and elastic net a lower root mean squared error (RMSE) from Monday through Friday of the target week. One seven-day mean per search term did better on Saturday and on all four backcast days. Their equal-weight ensemble followed the same pattern.
 
-![Monday backcasts. Relative RMSE with separate days and weekly means was 0.442 and 0.375 for Lasso, and 0.433 and 0.383 for elastic net. Before March 21, the daily specification had lower error for both models.](docs/monday.png)
+![For Lasso and elastic net, daily lags have lower RMSE Monday to Friday. Seven-day means have lower RMSE on Saturday and all four backcast days.](docs/ten-days.png)
+
+This comparison uses `mfml 0.1.0` to fit both designs at 3,127 forecast origins. Averaging is an extension of the paper. The result changes with the evaluation period. For example, on Monday backcasts, daily lags performed better for both models through March 14, 2020.
+
+See [all ten days and three evaluation periods](docs/ten-days.md), [what happened in April 2020](docs/replication.md#when-averaging-hurts) or [run the experiment](#fit-new-models). The daily fits and their ensemble match 22 of 30 printed ratios at three decimals. The [replication guide](docs/replication.md#new-estimates-for-all-ten-days) distinguishes these new estimates from scores calculated using archived forecasts.
 
 ## Reproduce the main forecast tables
 

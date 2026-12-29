@@ -199,13 +199,22 @@ def test_checks_include_nonwinning_capped_penalties_and_recompute_ensemble(panel
         revised_panel(sub, checks.assign(seed=1234))
 
 
-def test_exports_are_fresh_and_include_all_periods(panels, tmp_path):
+def test_exports_are_fresh_and_include_all_periods(panels, tmp_path, monkeypatch, capsys):
     frame, _ = panels
+    # Only the full sample has published values. Two matches must sum to 2,
+    # even with the missing entries from the other evaluation periods.
+    printed = comparison.PUBLISHED.copy()
+    printed["LASSO"] = 0.5
+    printed.loc[list(DAYS[:2]), "LASSO"] = 0.4
+    monkeypatch.setattr(comparison, "PUBLISHED", printed)
     settings = {"seed": 42, "environment": {"mfml": "0.1.0"}, "scaling": "archive"}
     write_results(frame, settings, tmp_path)
     note = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert "LASSO matches 2 of 10" in capsys.readouterr().out
+    assert "| Lasso | 2/10 |" in note
+    assert "| Elastic net | 0/10 |" in note
     assert "3,127 forecast origins" in note and "12,508 model fits" in note
-    assert "| Monday backcast | 0.443 | 0.4000 | 0.3000 |" in note
+    assert "| Monday backcast | 0.500 | 0.4000 | 0.3000 |" in note
     assert "No penalty search reached the iteration cap" in note
     assert (tmp_path / "ten-days.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     assert len(pd.read_csv(tmp_path / "comparison.csv")) == 90

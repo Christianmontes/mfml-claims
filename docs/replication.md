@@ -22,11 +22,58 @@ The `comparison.csv` file gives the estimate, printed value, signed difference, 
 
 ## New estimates for all ten days
 
-The [ten-day comparison](#repeat-the-ten-day-comparison) evaluates Lasso, elastic net and their equal-weight forecast against Tables 3 and 4. We refit both linear models using the public inputs and the released `mfml==0.1.0` package. Each model sees either seven separate daily observations per search term or one mean of the same observations. The daily version corresponds to the paper. The mean is an extension. We score each version against the same direct autoregression on the same weeks.
+The [ten-day results table](ten-days.md) evaluates Lasso, elastic net and their equal-weight forecast against Tables 3 and 4. We refit both linear models using the public inputs and the released `mfml==0.1.0` package. Each model sees either seven separate daily observations per search term or one mean of the same observations. The daily version corresponds to the paper. The mean is an extension. We score each version against the same direct autoregression on the same weeks.
 
 The exercise spans 3,127 forecast origins. On Monday, Tuesday and Wednesday during the target week, 312 target Saturdays are eligible. On the other seven days, 313 are eligible. We estimate four models at each origin, one for each combination of estimator and layout. The 12,508 fits yield 18,762 predictions after adding the two linear ensembles. Each ensemble is the mean of the two models' predictions for a single layout. No network is trained.
 
 Use the [commands below](#repeat-the-ten-day-comparison) to generate the report. The code checks every release cutoff, recomputes the autoregression, and requires a complete calendar for every model and layout. The early sample ends on March 14, 2020. A separate sensitivity check drops the six weeks of the initial surge from the evaluation only. All later refits retain those observations.
+
+### Comparing the same 30 ratios
+
+The table below counts the ten daily-lag ratios per model that agree with the article to three decimals. The two archive rows score saved forecasts. The third row estimates the models again, including penalty selection at every origin.
+
+| Source | Lasso | Elastic net | Linear ensemble | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Public download | 1/10 | 8/10 | 3/10 | 12/30 |
+| Authors’ working archive | 10/10 | 10/10 | 10/10 | 30/30 |
+| New fits with `mfml 0.1.0` | 5/10 | 9/10 | 8/10 | 22/30 |
+
+The largest gap in the new estimates is the Lasso Sunday backcast at 0.49824 versus 0.504 in Table 3. We compare unrounded estimates with the article after rounding once. For example, the Wednesday elastic net backcast of 0.505492 rounds to 0.505 at three decimals, even though its four-decimal display is 0.5055. The article reports 0.506.
+
+Of 12,508 fits, 143 Lasso searches reached the iteration cap on at least one penalty. These included 14 daily designs and 129 mean designs. Repeating every affected search with a tenfold iteration limit left all selected penalties unchanged. None of the 180 ratios across designs, models, days and evaluation periods changed at four decimals. The [report](ten-days.md#solver-sensitivity) reports the largest changes in claims and in relative RMSE.
+
+### When averaging hurts
+
+A weekly mean can be closer in most weeks yet have a larger RMSE. The Lasso mean forecast beat daily lags in absolute error on 189 of 312 Tuesdays. Its full-sample RMSE was still 1.7645 times the autoregression’s, compared with 0.6864 for daily lags. Squaring the errors gives large misses much more weight.
+
+The week ending **April 4, 2020** accounts for 78.7% of the Tuesday mean Lasso’s total squared error and 86.4% of the Wednesday mean Lasso’s. The Tuesday forecast used searches through March 29 and the Wednesday forecast used searches through March 30. Both still used preliminary claims for March 21. The next claims release was April 2. On each date, 85 of the 88 seasonally adjusted search averages exceeded their own maxima in the 518 training weeks. The regressions had to extrapolate well beyond their previous observations.
+
+| Forecast made | Lasso, daily | Lasso, mean | Elastic net, daily | Elastic net, mean | Revised outcome |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| March 31 | 6.14 | 21.41 | 5.82 | 22.43 | 6.16 |
+| April 1 | 7.51 | 25.00 | 6.70 | 22.41 | 6.16 |
+
+All values in this example are millions of claims. These mean forecasts come from the extension. The [article](https://doi.org/10.1016/j.ijforecast.2022.05.005) uses separate days. The extreme misses remain in the full-sample results. Excluding the six surge weeks from scoring preserves the full-sample ordering across forecast days. Ending the evaluation before the surge changes it.
+
+To inspect these forecasts from the public inputs, run
+
+```sh
+python -m claims fit --start 2020-04-04 --days Tue_nowcast Wed_nowcast --models LASSO ENET --layout both
+```
+
+The following check compares each seven-day average with its own training history before variable selection.
+
+```python
+from claims.data import DEFAULT, inputs
+from claims.design import Formation, design_at
+
+searches, claims = inputs(DEFAULT)
+for day in ("Tue_nowcast", "Wed_nowcast"):
+    design = design_at(searches, claims, "2020-04-04", Formation(day), aggregation="mean")
+    history = design.train.drop(columns="AR")
+    latest = design.new.loc[:, history.columns].iloc[0]
+    print(day, int((latest > history.max()).sum()), "of", history.shape[1])
+```
 
 ## New Monday backcasts
 
