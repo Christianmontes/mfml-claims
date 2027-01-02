@@ -15,15 +15,18 @@ import numpy as np
 import pandas as pd
 from mfml import Target
 
-# Public folder distributed with the article. Request a ZIP for checksum verification.
-URL = "https://www.dropbox.com/sh/vxmegy58fj1z3q6/AAAccW6ljBi8KIRc0Skoa0EAa?dl=1"
+# Versioned snapshot of the original study files. Local ZIPs may use other compression.
+URL = (
+    "https://github.com/Christianmontes/mfml-claims/releases/download/claims-data-v1/ForUpload.zip"
+)
+ZIP_SHA256 = "5dbd7676a6b43789323867caa13215e2e69f16f94ca15796c03e8ddceb380bce"
 DEFAULT = Path(".cache") / "ForUpload"
 MANIFEST = Path(__file__).with_name("sha256.json")
 SCALE = 100_000
 
 
 def verify(root: Path, *, inputs_only=False) -> None:
-    """Verify individual files because Dropbox may repack the same contents."""
+    """Verify each requested CSV, including files from a local ZIP or an existing cache."""
     for name, digest in json.loads(MANIFEST.read_text(encoding="utf-8")).items():
         if inputs_only and not name.startswith("Data/"):
             continue
@@ -46,8 +49,11 @@ def fetch(root: Path, source: Path | None = None) -> None:
         dest = Path(temp) / "ForUpload"
         if source is None:
             source = Path(temp) / "download.zip"
-            with urlopen(URL, timeout=120) as response, source.open("xb") as out:
-                shutil.copyfileobj(response, out)
+            with urlopen(URL, timeout=120) as response:
+                payload = response.read(16_000_001)
+            if len(payload) > 16_000_000 or hashlib.sha256(payload).hexdigest() != ZIP_SHA256:
+                raise ValueError("Downloaded ZIP does not match the pinned GitHub release")
+            source.write_bytes(payload)
         if not zipfile.is_zipfile(source):
             raise ValueError(
                 "Expected the public ForUpload ZIP. Try 'python -m claims fetch --zip PATH'."

@@ -2,7 +2,7 @@
 
 **It’s Monday. How many initial unemployment claims were filed last week?** The first official estimate arrives on Thursday. This project uses 88 daily Google Trends series and the [`mfml` Python package](https://pypi.org/project/mfml/) to estimate weekly US claims before that release.
 
-[Open in Colab](https://colab.research.google.com/github/Christianmontes/mfml-claims/blob/main/claims.ipynb) · [Read the notebook](claims.ipynb) · [Explore all ten forecast days](docs/ten-days.md) · [Read the paper](https://doi.org/10.1016/j.ijforecast.2022.05.005)
+[Open in Colab](https://colab.research.google.com/github/Christianmontes/mfml-claims/blob/main/claims.ipynb) · [Read the notebook](claims.ipynb) · [Download the study data](https://github.com/Christianmontes/mfml-claims/releases/download/claims-data-v1/ForUpload.zip) · [Explore all ten forecast days](docs/ten-days.md) · [Read the paper](https://doi.org/10.1016/j.ijforecast.2022.05.005)
 
 ## Make your first backcast
 
@@ -14,7 +14,7 @@ python -m claims fetch
 python -m claims fit --start 2020-03-21 --models LASSO ENET --layout both
 ```
 
-The first command installs `mfml==0.1.0` from PyPI and the study dependencies. The second downloads and checks the public data. The last fits Lasso and elastic net for one week and prints the forecasts, the claims-only benchmark and the revised outcome.
+The first command installs `mfml==0.1.0` from PyPI and the study dependencies. The second downloads the [versioned GitHub release](https://github.com/Christianmontes/mfml-claims/releases/tag/claims-data-v1) and verifies the ZIP and all 37 required CSVs. The last fits Lasso and elastic net for one week and prints the forecasts, the claims-only benchmark and the revised outcome.
 
 The date in `--start` identifies the **week ending Saturday, March 21, 2020**. We make the backcast on Monday, March 23. With the study’s two-day search delay, we can use searches through Saturday. The latest published claims figure covers the week ending March 14. The first estimate for March 21 arrives on Thursday, March 26.
 

@@ -117,13 +117,15 @@ Both `examples.all_days` and `claims reproduce` keep the unrounded estimates, pa
 
 ## Inputs and commands
 
-The [reader](../claims/data.py) downloads the original public replication archive and extracts only the CSVs listed in the [SHA-256 manifest](../claims/sha256.json). It never executes downloaded code. Files stay in `.cache/ForUpload` unless you pass `--archive PATH`. A changed file fails verification. Keep your original archive and choose a new directory for a fresh download.
+The [reader](../claims/data.py) downloads [ForUpload.zip](https://github.com/Christianmontes/mfml-claims/releases/download/claims-data-v1/ForUpload.zip) from the [study data release](https://github.com/Christianmontes/mfml-claims/releases/tag/claims-data-v1), verifies the ZIP and extracts only the CSVs listed in the [SHA-256 manifest](../claims/sha256.json). It never executes downloaded code. Files stay in `.cache/ForUpload` unless you pass `--archive PATH`. A changed file fails verification. Keep your original archive and choose a new directory for a fresh download.
 
 ```sh
 python -m pip install -e .
 python -m claims fetch
 python -m claims reproduce --figures --compare-paper --output runs/public
 ```
+
+The release contains all 69 original CSVs, seven historical scripts and the readme. It omits generated Python caches.
 
 For an offline run, use `python -m claims fetch --zip ForUpload.zip` or point `--archive` at a verified, unpacked folder. Fitting a new model needs only the three input CSVs. The archive comparison also needs the saved forecasts, errors and diagnostics.
 

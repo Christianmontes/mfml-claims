@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import zipfile
 
@@ -7,6 +8,41 @@ import pytest
 from claims import data as archive
 from claims.__main__ import main
 from claims.run import new_output
+
+
+def test_fetch_checks_github_zip_before_extraction(tmp_path, monkeypatch):
+    manifest = tmp_path / "manifest.json"
+    csv = b"date,value\n2020-03-21,10\n"
+    manifest.write_text(json.dumps({"Data/test.csv": hashlib.sha256(csv).hexdigest()}))
+    monkeypatch.setattr(archive, "MANIFEST", manifest)
+    source = io.BytesIO()
+    with zipfile.ZipFile(source, "w") as bundle:
+        bundle.writestr("Data/test.csv", csv)
+        bundle.writestr("library.py", b"raise RuntimeError")
+    payload = source.getvalue()
+    monkeypatch.setattr(archive, "ZIP_SHA256", hashlib.sha256(payload).hexdigest())
+    calls = []
+
+    def download(url, timeout):
+        calls.append(url)
+        return io.BytesIO(payload)
+
+    monkeypatch.setattr(archive, "urlopen", download)
+    dest = tmp_path / "data"
+    archive.fetch(dest)
+    archive.fetch(dest)
+    assert calls == [
+        "https://github.com/Christianmontes/mfml-claims/releases/download/"
+        "claims-data-v1/ForUpload.zip"
+    ]
+    assert (dest / "Data" / "test.csv").read_bytes() == csv
+    assert not (dest / "library.py").exists()
+
+    # Even a readable ZIP with unchanged CSVs must match the release digest.
+    payload += b"modified"
+    with pytest.raises(ValueError, match="GitHub release"):
+        archive.fetch(tmp_path / "bad")
+    assert not (tmp_path / "bad").exists()
 
 
 def test_zip_allowlist_and_integrity(tmp_path, monkeypatch):

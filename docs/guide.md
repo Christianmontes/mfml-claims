@@ -13,9 +13,9 @@ python -m pip install -e .
 python -m claims fetch
 ```
 
-The first command installs `mfml==0.1.0` from PyPI. The [data loader](../claims/data.py) downloads the original archive and checks the 37 input, forecast and diagnostic CSVs against a [manifest](../claims/sha256.json). It stores them in `.cache/ForUpload` and never runs downloaded code. Only three time series files enter a fresh fit. The archive exercise also reads the saved predictions.
+The first command installs `mfml==0.1.0` from PyPI. The [data loader](../claims/data.py) checks the [GitHub release ZIP](https://github.com/Christianmontes/mfml-claims/releases/download/claims-data-v1/ForUpload.zip) against its pinned SHA-256 digest and checks the 37 input, forecast and diagnostic CSVs against a [manifest](../claims/sha256.json). It stores them in `.cache/ForUpload` and never runs downloaded code. Only three time series files enter a fresh fit. The archive exercise also reads the saved predictions.
 
-- With a local ZIP, run `python -m claims fetch --zip ForUpload.zip`. With an unpacked copy, pass `--archive PATH` to `fetch`, `fit` or `reproduce`.
+- With a local copy of the release or the original study ZIP, run `python -m claims fetch --zip ForUpload.zip`. With an unpacked copy, pass `--archive PATH` to `fetch`, `fit` or `reproduce`.
 - For a local [Jupyter notebook](../claims.ipynb), install `python -m pip install -e ".[notebook]"` and select that environment as the kernel. You can also [open it in Colab](https://colab.research.google.com/github/Christianmontes/mfml-claims/blob/main/claims.ipynb).
 - For the package versions used in the ten-day run, see the [Python 3.11 constraints](../constraints-py311.txt). To use `mfml` in your own project, see [PyPI](https://pypi.org/project/mfml/).
 
